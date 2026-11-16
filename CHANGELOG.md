@@ -4,7 +4,18 @@ The patch version matches the marker inside the built `main.js` (`/* P-282 rende
 
 ## v10 (0.2.2-rc.3 build) — 2026-11-16
 - **补丁 02 升级为混合约束**（回应上游 WanchengWildMan 建议）：`MAX_ENTRIES = 10,000` + `MAX_BYTES = 48 MB`。真实 60,858 事件画像：常驻 10,000 条、峰值 24.7 MB（纯字节版 48 MB），尾部完整、50,858 条被淘汰事件仍可经 `hasMore` 访问。
-`n- **适配 0.2.2-rc.3**：main.js 848,505 字节；处理器锚点唯一命中；重建 +12,704 字符，全套静态测试通过（结构 12 / 参照 11 / 语义 21 / 崩溃报告 5 / UI 12 / 模糊 100 / 基准 5,669,980）。`n- 安装脚本白名单加入 `0.2.2-rc.3`；修复 `resolve.mjs`/`check-version-compat.mjs` 对 `DSH_INSTALL_DIR`（agent checkout）的误判。`n- **上游仍未修复**：rc.3 主窗口仍是 reportFatal（无恢复逻辑），事件窗口 prepend 仍无界。`n`n## v10 (0.2.2-rc.1 build) — 2026-11-09`n- **适配新版 0.2.2-rc.1**：asar/main.js 大重构（838 KB），`renderCrashReport` 新增 auxiliary diagnostics 段 ⟹ 更新崩溃报告锚点片段；锚点唯一命中，处理器代码未变。`n- 安装脚本版本白名单加入 `0.2.2-rc.1`；备份命名改为版本中性（`app.asar.bak-<ver>-<stamp>`）。`n- 0.2.2-rc.1 上静态全套通过：结构 12 / 参照 11 / 语义 21 / 崩溃报告 5 / UI 守护 12 / 模糊 100 / 基准。`n- **上游未修复**：主窗口仍为 reportFatal（无恢复逻辑）；事件窗口 prepend 仍为无界 concat。`n`n## v10 — 2026-11-05
+
+- **适配 0.2.2-rc.3**：main.js 848,505 字节；处理器锚点唯一命中；重建 +12,704 字符，全套静态测试通过（结构 12 / 参照 11 / 语义 21 / 崩溃报告 5 / UI 12 / 模糊 100 / 基准 5,669,980）。
+- 安装脚本白名单加入 `0.2.2-rc.3`；修复 `resolve.mjs`/`check-version-compat.mjs` 对 `DSH_INSTALL_DIR`（agent checkout）的误判。
+- **上游仍未修复**：rc.3 主窗口仍是 reportFatal（无恢复逻辑），事件窗口 prepend 仍无界。
+
+## v10 (0.2.2-rc.1 build) — 2026-11-09
+- **适配新版 0.2.2-rc.1**：asar/main.js 大重构（838 KB），`renderCrashReport` 新增 auxiliary diagnostics 段 ⟹ 更新崩溃报告锚点片段；锚点唯一命中，处理器代码未变。
+- 安装脚本版本白名单加入 `0.2.2-rc.1`；备份命名改为版本中性（`app.asar.bak-<ver>-<stamp>`）。
+- 0.2.2-rc.1 上静态全套通过：结构 12 / 参照 11 / 语义 21 / 崩溃报告 5 / UI 守护 12 / 模糊 100 / 基准。
+- **上游未修复**：主窗口仍为 reportFatal（无恢复逻辑）；事件窗口 prepend 仍为无界 concat。
+
+## v10 — 2026-11-05
 - **关键修复**：Electron 的 `performance.memory.usedJSHeapSize` 在未启用 `--enable-precise-memory-info` 时**恒为 10 MB**（实测）⟹ 堆水位预警永远不会触发。已在主进程模块初始化时添加该开关（本地 asar 补丁与上游补丁 03 同步）。
 - **真实 80% 堆触发 E2E 通过**：独立 Electron（`--max-old-space-size=512` + `--enable-precise-memory-info`）将渲染器堆分配至 **80.52%（513 MB / 637 MB）**，guard 输出 `[P-282-MEM] 81% (490MB / 608MB)`。
 - UI 快照日志增加 `heap=<used>/<limit>` 诊断；新增 `patches/README.md`（补丁依赖与最小验证命令）。
@@ -43,7 +54,8 @@ The patch version matches the marker inside the built `main.js` (`/* P-282 rende
 
 ## v3 — 2026-11-01
 - **BOOTCHECK**: after swapping, the installer launches the app once (inert hook `DSH_PATCH_BOOTCHECK`: on `whenReady` it writes a marker and exits 77); failure rolls back automatically — the install becomes a verified transaction.
-- Install-script fixes for Windows PowerShell 5.1: inline `node -e` double quotes stripped, `$node` variable swallowed by quote expansion, UTF-8 BOM required for Chinese comments.
+- Install-script fixes for Windows PowerShell 5.1: inline 
+ode -e` double quotes stripped, `$node` variable swallowed by quote expansion, UTF-8 BOM required for Chinese comments.
 - Version gate changed to an allow-list (rc.3 / rc.5) with `DSH_ALLOWED_VERSIONS` override.
 
 ## v2 — 2026-10-26
@@ -66,7 +78,11 @@ The patch version matches the marker inside the built `main.js` (`/* P-282 rende
 | v3 | C1–C10 (19) | ✅ | ✅ | — | **✅ install + 6 kills + 5-round soak** |
 | v4 | C1–C12 (21) | ✅ | ✅ | — | ✗ (copy full-flow + byte-verified rollback) |
 | v5 | 21 | ✅ | ✅ | ✅ 5 | ✅ Phase A/B (3 kills + 5-round soak) |
-| v6 | 21 | ✅ | ✅ | ✅ 5 | ✅ heartbeat + escalation + crash-report memory |`n| v7 | 21 + UI 12 | ✅ | ✅ | ✅ 5 | ✅ install + live kill（草稿恢复；滚动待修） |`n| v8 | 21 + UI 12 | ✅ | ✅ | ✅ 5 | ⚠️ 滚动仍失败（容器识别错误） |`n| v9 | 21 + UI 12 | ✅ | ✅ | ✅ 5 | ✅ 滚动 + 草稿均恢复（真机） |`n| v10 | 21 + UI 12 | ✅ | ✅ | ✅ 5 | ✅ 真实 80% 堆触发 E2E（81% 告警）；待真机复测 |
+| v6 | 21 | ✅ | ✅ | ✅ 5 | ✅ heartbeat + escalation + crash-report memory |
+| v7 | 21 + UI 12 | ✅ | ✅ | ✅ 5 | ✅ install + live kill（草稿恢复；滚动待修） |
+| v8 | 21 + UI 12 | ✅ | ✅ | ✅ 5 | ⚠️ 滚动仍失败（容器识别错误） |
+| v9 | 21 + UI 12 | ✅ | ✅ | ✅ 5 | ✅ 滚动 + 草稿均恢复（真机） |
+| v10 | 21 + UI 12 | ✅ | ✅ | ✅ 5 | ✅ 真实 80% 堆触发 E2E（81% 告警）；待真机复测 |
 
 > v3 was the first version installed and live-tested; v5/v6 repeated the live battery on the real machine.
 > Static/simulation suites (structure 12, reference 11, semantics 21, crash-report 5, fuzz 100) are green for every version that ships.
