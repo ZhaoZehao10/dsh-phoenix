@@ -76,7 +76,8 @@ const makeEntry = (e) => ({ event: { seq: e.s, type: e.t }, __bytes: e.b })
   console.log('')
 
   // ---- 2. Bounded behaviour (the fix) --------------------------------
-  const window = new BoundedSessionEventSource({ budgetBytes: budget })
+  const MAX_ENTRIES = 10000
+  const window = new BoundedSessionEventSource({ budgetBytes: budget, maxEntries: MAX_ENTRIES })
   // Open at the tail: insert the initial page in order.
   window.replace(series.slice(series.length - PAGE_EVENTS).map(makeEntry), true)
   // The initial page is a single atomic snapshot; its size is whatever the Host
@@ -101,7 +102,7 @@ const makeEntry = (e) => ({ event: { seq: e.s, type: e.t }, __bytes: e.b })
 
   console.log('bounded 48 MB (the fix):')
   console.log(`  pages loaded      : ${pages}`)
-  console.log(`  resident entries  : ${window.entryCount}`)
+  console.log(`  resident entries  : ${window.entryCount} (cap ${MAX_ENTRIES})`)
   console.log(`  evicted entries   : ${window.evictedEntries}`)
   console.log(`  initial snapshot  : ${(initialSnapshotBytes / MB).toFixed(2)} MB`)
   console.log(`  peak after paging : ${(maxResident / MB).toFixed(2)} MB`)
@@ -133,6 +134,7 @@ const makeEntry = (e) => ({ event: { seq: e.s, type: e.t }, __bytes: e.b })
   // Assert on the paging high-water mark, not `peakBytes`: `peakBytes` also
   // records the instant inside `replace()` where the incoming snapshot exists
   // before the trim runs, which is not a paging overshoot.
+  if (window.entryCount > MAX_ENTRIES) failures.push(`resident entries ${window.entryCount} exceeded the ${MAX_ENTRIES} cap`)
   if (maxResident > budget + 1) {
     failures.push(`paged resident ${(maxResident / MB).toFixed(2)} MB exceeded the 48 MB budget`)
   }

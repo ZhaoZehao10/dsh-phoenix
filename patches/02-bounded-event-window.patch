@@ -1,8 +1,8 @@
-diff --git a/packages/api/session-controller/src/client/contract/events.ts b/packages/api/session-controller/src/client/contract/events.ts
-index bc825f0..d9e7671 100644
+﻿diff --git a/packages/api/session-controller/src/client/contract/events.ts b/packages/api/session-controller/src/client/contract/events.ts
+index bc825f0..9650a65 100644
 --- a/packages/api/session-controller/src/client/contract/events.ts
 +++ b/packages/api/session-controller/src/client/contract/events.ts
-@@ -126,6 +126,38 @@ export class MutableSessionEventSource implements SessionEventSource {
+@@ -126,6 +126,42 @@ export class MutableSessionEventSource implements SessionEventSource {
      0,
      { kind: 'replace', entries: [] },
    )
@@ -12,6 +12,8 @@ index bc825f0..d9e7671 100644
 +  private readonly lowWaterRatio: number
 +  /** Bytes of tail that always stay resident, whatever the budget says. */
 +  private readonly tailBytes: number
++  /** Maximum resident entries; bounds count even when entries are tiny. */
++  private readonly maxEntries: number
 +  /** Serialized byte cost of the resident window, maintained incrementally. */
 +  private residentBytes = 0
 +  /** Memoized per-entry costs; window entries are immutable. */
@@ -33,15 +35,17 @@ index bc825f0..d9e7671 100644
 +    readonly budgetBytes?: number
 +    readonly lowWaterRatio?: number
 +    readonly tailBytes?: number
++    readonly maxEntries?: number
 +  } = {}) {
 +    this.budgetBytes = options.budgetBytes ?? RESIDENT_EVENT_BYTES
 +    this.lowWaterRatio = options.lowWaterRatio ?? EVICT_LOW_WATER_RATIO
 +    this.tailBytes = options.tailBytes ?? PROTECTED_TAIL_BYTES
++    this.maxEntries = options.maxEntries ?? RESIDENT_EVENT_ENTRIES
 +  }
  
    /** @returns the cached event-window snapshot. */
    getSnapshot(): SessionEventWindow { return this.snapshot }
-@@ -147,6 +179,9 @@ export class MutableSessionEventSource implements SessionEventSource {
+@@ -147,6 +183,9 @@ export class MutableSessionEventSource implements SessionEventSource {
     */
    replace(entries: readonly SessionEventLikeEntry[], hasMore: boolean): void {
      this.window = leaf(entries)
@@ -51,7 +55,7 @@ index bc825f0..d9e7671 100644
      this.publish(hasMore, { kind: 'replace', entries })
    }
  
-@@ -156,7 +191,10 @@ export class MutableSessionEventSource implements SessionEventSource {
+@@ -156,7 +195,10 @@ export class MutableSessionEventSource implements SessionEventSource {
     * @param hasMore - whether still older history remains.
     */
    prepend(entries: readonly SessionEventLikeEntry[], hasMore: boolean): void {
@@ -62,7 +66,7 @@ index bc825f0..d9e7671 100644
      this.publish(hasMore, { kind: 'prepend', entries })
    }
  
-@@ -166,7 +204,9 @@ export class MutableSessionEventSource implements SessionEventSource {
+@@ -166,7 +208,9 @@ export class MutableSessionEventSource implements SessionEventSource {
     */
    append(entry: SessionEventLikeEntry): void {
      const entries = [entry]
@@ -72,7 +76,7 @@ index bc825f0..d9e7671 100644
      this.publish(this.snapshot.hasMore, {
        kind: 'append',
        entries,
-@@ -188,6 +228,8 @@ export class MutableSessionEventSource implements SessionEventSource {
+@@ -188,6 +232,8 @@ export class MutableSessionEventSource implements SessionEventSource {
        else entries.splice(index, 0, entry)
      }
      this.window = leaf(entries)
@@ -81,7 +85,7 @@ index bc825f0..d9e7671 100644
      this.publish(this.snapshot.hasMore, {
        kind: 'settle-assistant',
        attemptId,
-@@ -195,11 +237,95 @@ export class MutableSessionEventSource implements SessionEventSource {
+@@ -195,11 +241,108 @@ export class MutableSessionEventSource implements SessionEventSource {
      })
    }
  
@@ -95,29 +99,40 @@ index bc825f0..d9e7671 100644
 +  }
 +
 +  /**
-+   * Drop head entries until the window fits the low-water mark.
++   * Drop head entries until the window fits both bounds.
 +   *
-+   * Two floors bound how far the head may advance: the low-water mark (why we trim
-+   * at all) and tailBytes (what must survive). The byte floor keeps the memory bound
-+   * sound: the worst case is budget + tailBytes regardless of how entry sizes are
-+   * distributed, whereas a count floor would pin whatever the largest entries weigh.
-+   * At least one entry always survives, so one oversized message cannot empty the
-+   * window.
++   * The byte budget is the hard memory bound: the worst case is budget + tailBytes
++   * regardless of how entry sizes are distributed. The entry cap keeps the resident
++   * count sane for sessions dominated by tiny records. At least one entry always
++   * survives, so one oversized message cannot empty the window.
++   *
++   * Either bound can be disabled by passing Infinity.
 +   */
 +  private enforceBudget(): void {
-+    if (!Number.isFinite(this.budgetBytes)) return
-+    if (this.residentBytes <= this.budgetBytes) return
++    const byteLimited = Number.isFinite(this.budgetBytes)
++    const countLimited = Number.isFinite(this.maxEntries)
++    if (!byteLimited && !countLimited) return
 +    const resident = materialize(this.window)
-+    const lowWater = Math.floor(this.budgetBytes * this.lowWaterRatio)
++    const total = resident.length
++    if (total <= 1) return
++    const withinBytes = !byteLimited || this.residentBytes <= this.budgetBytes
++    const withinCount = !countLimited || total <= this.maxEntries
++    if (withinBytes && withinCount) return
++    const lowWater = byteLimited ? Math.floor(this.budgetBytes * this.lowWaterRatio) : 0
 +    let drop = 0
 +    let freed = 0
-+    // One forward pass to the low-water mark keeps trimming amortized O(1).
-+    while (drop < resident.length - 1) {
++    while (drop < total - 1) {
 +      const cost = this.costOf(resident[drop] as SessionEventLikeEntry)
-+      if (this.residentBytes - freed - cost < this.tailBytes) break
++      const remainingBytes = this.residentBytes - freed - cost
++      const remainingCount = total - drop - 1
++      // Keep the protected tail only while the byte budget is the binding constraint;
++      // when the window is tiny but has too many entries, the entry cap must still trim.
++      if (byteLimited && this.residentBytes > this.tailBytes && remainingBytes < this.tailBytes) break
 +      freed += cost
 +      drop += 1
-+      if (this.residentBytes - freed <= lowWater) break
++      const bytesOk = !byteLimited || remainingBytes <= lowWater
++      const countOk = !countLimited || remainingCount <= this.maxEntries
++      if (bytesOk && countOk) break
 +    }
 +    if (drop === 0) return
 +    this.window = leaf(resident.slice(drop))
@@ -169,6 +184,9 @@ index bc825f0..d9e7671 100644
 + */
 +export const RESIDENT_EVENT_BYTES = 48 * 1024 * 1024
 +
++/** Default resident entry cap; bounds count even when entries are tiny. */
++export const RESIDENT_EVENT_ENTRIES = 10_000
++
 +/** Evict down to this fraction of the budget. */
 +export const EVICT_LOW_WATER_RATIO = 0.75
 +
@@ -179,10 +197,10 @@ index bc825f0..d9e7671 100644
 + */
 +export const PROTECTED_TAIL_BYTES = 512 * 1024
 diff --git a/packages/api/session-controller/src/client/sessions/session.ts b/packages/api/session-controller/src/client/sessions/session.ts
-index 09494e0..1e0f2f2 100644
+index e74dd84..799a69c 100644
 --- a/packages/api/session-controller/src/client/sessions/session.ts
 +++ b/packages/api/session-controller/src/client/sessions/session.ts
-@@ -163,7 +163,13 @@ export class Session implements SessionFace {
+@@ -165,7 +165,13 @@ export class Session implements SessionFace {
     */
    readonly projections: ProjectionValueStore
  

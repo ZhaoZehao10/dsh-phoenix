@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Bounded resident event window — runnable reference implementation.
  *
  * Faithful analogue of
@@ -17,9 +17,10 @@
  *  2. Evict from the HEAD only. The live tail is never touched: the running
  *     turn, Conversation assembly and Trajectory rows all read it.
  *
- *  3. Budget in BYTES, not entry count. Real sessions mix 83-byte `step/start`
- *     records with 405 KB `assistant/message` records; a count budget would be
- *     wrong by three orders of magnitude.
+ *  3. Hybrid bound. The byte budget is the hard memory bound: real sessions mix
+ *     83-byte `step/start` records with 405 KB `assistant/message` records, so a
+ *     pure count cap would be wrong by three orders of magnitude. A generous entry
+ *     cap (10,000) additionally keeps resident count sane for tiny-record sessions.
  *
  *  4. Hysteresis. Evicting one entry per append is O(n^2); trimming to a
  *     low-water mark in one pass keeps amortized cost O(1).
@@ -37,6 +38,9 @@
  * Default resident budget for the event window, in bytes of serialized events.
  */
 export const RESIDENT_EVENT_BYTES = 48 * 1024 * 1024
+
+/** Default resident entry cap; bounds count even when entries are tiny. */
+export const RESIDENT_EVENT_ENTRIES = 10000
 
 /** Evict down to this fraction of the budget so trimming is amortized. */
 export const EVICT_LOW_WATER_RATIO = 0.75
@@ -60,6 +64,7 @@ export class BoundedSessionEventSource {
    * @param {number} [options.budgetBytes] - resident byte budget; Infinity disables eviction.
    * @param {number} [options.lowWaterRatio] - evict down to this fraction.
    * @param {number} [options.tailBytes] - always-resident tail budget in bytes.
+ * @param {number} [options.maxEntries] - resident entry cap; Infinity disables.
    * @param {(entry: unknown) => number} [options.measure] - byte cost of one entry.
    * @param {(change: unknown, snapshot: unknown) => void} [options.onPublish] - test observer.
    */
@@ -67,6 +72,7 @@ export class BoundedSessionEventSource {
     this.budgetBytes = options.budgetBytes ?? RESIDENT_EVENT_BYTES
     this.lowWaterRatio = options.lowWaterRatio ?? EVICT_LOW_WATER_RATIO
     this.tailBytes = options.tailBytes ?? PROTECTED_TAIL_BYTES
+    this.maxEntries = options.maxEntries ?? RESIDENT_EVENT_ENTRIES
     this.measure = options.measure ?? defaultMeasure
     this.onPublish = options.onPublish ?? null
 
@@ -175,27 +181,30 @@ export class BoundedSessionEventSource {
    * empty the window; the bound then becomes that entry's size.
    */
   #enforceBudget() {
-    if (!Number.isFinite(this.budgetBytes)) return
-    if (this.bytes <= this.budgetBytes) return
-
-    const lowWater = Math.floor(this.budgetBytes * this.lowWaterRatio)
+    const byteLimited = Number.isFinite(this.budgetBytes)
+    const countLimited = Number.isFinite(this.maxEntries)
+    if (!byteLimited && !countLimited) return
     const total = this.entries.length
+    if (total <= 1) return
+    const withinBytes = !byteLimited || this.bytes <= this.budgetBytes
+    const withinCount = !countLimited || total <= this.maxEntries
+    if (withinBytes && withinCount) return
 
-    // Choose the furthest head advance that still honours both floors:
-    //   - after dropping, the remainder must fit the low-water mark (why we trim), and
-    //   - the remainder must stay at or above the protected tail floor in bytes.
-    // At least one entry always survives.
+    const lowWater = byteLimited ? Math.floor(this.budgetBytes * this.lowWaterRatio) : 0
     let drop = 0
     let freed = 0
     while (drop < total - 1) {
       const cost = this.measure(this.entries[drop])
-      const remainingBytes = this.bytes - freed
-      // Stop if trimming further would breach the protected tail byte floor...
-      if (remainingBytes - cost < this.tailBytes) break
+      const remainingBytes = this.bytes - freed - cost
+      const remainingCount = total - drop - 1
+      // Keep the protected tail only while the byte budget is the binding constraint;
+      // when the window is tiny but has too many entries, the entry cap must still trim.
+      if (byteLimited && this.bytes > this.tailBytes && remainingBytes < this.tailBytes) break
       freed += cost
       drop += 1
-      // ...or if the remainder already fits the low-water mark.
-      if (this.bytes - freed <= lowWater) break
+      const bytesOk = !byteLimited || remainingBytes <= lowWater
+      const countOk = !countLimited || remainingCount <= this.maxEntries
+      if (bytesOk && countOk) break
     }
 
     if (drop === 0) return

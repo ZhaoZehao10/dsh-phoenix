@@ -6,7 +6,7 @@ Three source patches for upstream review. Apply order matters; each is validated
 | Patch | Files | What it does | Depends on |
 |---|---|---|---|
 | `01-desktop-renderer-recovery.patch` | `apps/desktop/src/main.ts` | Bounded page-reload recovery for renderer exits (`oom` / `crashed` / `killed`): 250 ms reload, max 2 per rolling 60 s window with time-reset budget, every recovery appended to `logs/renderer-recovery.log`. Still escalates to the existing `reportFatal` when the budget is exhausted. | — |
-| `02-bounded-event-window.patch` | `packages/api/session-controller/src/client/contract/events.ts`, `.../sessions/session.ts` | Byte-bounded resident event window with tail retention (root cause of renderer heap growth on very long sessions). | — |
+| `02-bounded-event-window.patch` | `packages/api/session-controller/src/client/contract/events.ts`, `.../sessions/session.ts` | Hybrid bounded resident event window: 10,000-entry cap + 48 MB byte budget with tail retention (root cause of renderer heap growth on very long sessions). | — |
 | `03-desktop-ui-snapshot.patch` | **new** `apps/desktop/src/ui-guard.ts`, `apps/desktop/src/main.ts` (2-line hook) | UI guard: snapshots scroll position + text-field drafts and restores them after a recovery reload (only when the snapshot is <10 s old); warns when the renderer heap exceeds 80% of its limit (`logs/renderer-memory.log` + rate-limited native notification). Also enables precise `performance.memory` readings, without which Chromium freezes `usedJSHeapSize`. | **01** (uses its `appendFileSync` import) |
 
 ## Apply
