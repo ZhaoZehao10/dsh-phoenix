@@ -1,4 +1,4 @@
-// ★ 统一路径解析：让整套工具与测试在任何机器、任何用户名下可直接运行。
+﻿// ★ 统一路径解析：让整套工具与测试在任何机器、任何用户名下可直接运行。
 //
 // 优先级：环境变量 > 自动探测 > 报错（绝不猜别的盘/别的用户）。
 //   DSH_INSTALL_DIR  DeepSeek Harness 安装目录
@@ -13,10 +13,11 @@ import { fileURLToPath } from 'node:url';
 export const BUNDLE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function detectInstallDir() {
-  if (process.env.DSH_INSTALL_DIR) return process.env.DSH_INSTALL_DIR;
   const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  const guess = path.join(local, 'Programs', 'DeepSeek Harness');
-  return guess;
+  const fallback = path.join(local, 'Programs', 'DeepSeek Harness');
+  const validInstall = (p) => { try { return fs.existsSync(path.join(p, 'resources', 'app.asar')); } catch { return false; } };
+  if (process.env.DSH_INSTALL_DIR && validInstall(process.env.DSH_INSTALL_DIR)) return process.env.DSH_INSTALL_DIR;
+  return fallback;
 }
 
 export const INSTALL_DIR = detectInstallDir();

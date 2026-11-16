@@ -1,15 +1,17 @@
-// ★ 版本适配检查（新版本 DSH 发布后先跑这个）：
+﻿// ★ 版本适配检查（新版本 DSH 发布后先跑这个）：
 //   ① 新 asar 的 main.js 里，补丁锚点（原处理器原文）是否仍唯一命中
 //   ② 版本号 / dataBase / main.js 尺寸 摘要
 //   退出码 0 = 锚点命中，可直接重跑 patch-asar.mjs + campaign；
-//   非 0  = 上游改了这段代码，按 docs/INSTALL.md「DSH 官方更新之后」处理。
+//   非 0  = 上游改了这段代码，按 MIGRATION §6 走 rebase。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BUNDLE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cfg = process.env.DSH_INSTALL_DIR
-  || path.join(process.env.LOCALAPPDATA || '', 'Programs', 'DeepSeek Harness');
+const local = process.env.LOCALAPPDATA || '';
+const fallback = path.join(local, 'Programs', 'DeepSeek Harness');
+const validInstall = (p) => { try { return fs.existsSync(path.join(p, 'resources', 'app.asar')); } catch { return false; } };
+const cfg = process.env.DSH_INSTALL_DIR && validInstall(process.env.DSH_INSTALL_DIR) ? process.env.DSH_INSTALL_DIR : fallback;
 const asarPath = path.join(cfg, 'resources', 'app.asar');
 const exePath = path.join(cfg, 'DeepSeek Harness.exe');
 

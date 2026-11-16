@@ -61,7 +61,7 @@ Write-Host '  ✅ DSH 未占用本目录 asar（锁探测通过）'
 $ver = (Get-Item (Join-Path $Install "DeepSeek Harness.exe")).VersionInfo.FileVersion
 # 允许列表：补丁锚点已对以下编译产物逐一验证（patch-asar.mjs 的锚点校验是第二道闸）
 # 新版本适配流程：跑 tooling/patch-asar.mjs + campaign 全套，绿了就把版本加进来（或设 DSH_ALLOWED_VERSIONS）
-$allowed = if ($env:DSH_ALLOWED_VERSIONS) { $env:DSH_ALLOWED_VERSIONS -split ',' } else { @('0.2.1-rc.3', '0.2.1-rc.5', '0.2.2-rc.1') }
+$allowed = if ($env:DSH_ALLOWED_VERSIONS) { $env:DSH_ALLOWED_VERSIONS -split ',' } else { @('0.2.1-rc.3', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.3') }
 if ($allowed -notcontains $ver) {
     Write-Host "  ❌ 安装版本是 $ver，未在已验证列表（$($allowed -join ', ')）中。" -ForegroundColor Red
     Write-Host '     ⟹ 先重跑 patch-asar.mjs + campaign 全套测试；全绿后再把该版本加入允许列表'
